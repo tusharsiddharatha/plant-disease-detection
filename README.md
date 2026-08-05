@@ -130,15 +130,34 @@ pip install -r requirements.txt
 
 This installs TensorFlow, Streamlit, and the other libraries used in the project.
 
-### 5. Download the dataset
+### 5. Download the dataset (for training only)
+
+If you want to retrain the model, the full PlantVillage dataset is still required. Use `prepare_dataset.py` to link or copy the folders into `dataset/` without adding gigabytes of raw images to this repo.
 
 ```bash
 git clone https://github.com/spMohanty/PlantVillage-Dataset.git
+python prepare_dataset.py --source "PlantVillage-Dataset/raw/color" --mode junction
 ```
 
-Then copy (or symlink) the class folders you want to train on from
-`PlantVillage-Dataset/raw/color/` into a new `dataset/` folder inside this project, so
-you end up with the layout shown above.
+If you do not want to train locally and only want to deploy the app, skip to the next section.
+
+### 6. Push the model artifacts or use remote download
+
+Streamlit needs the trained model weights and the class index file to run the app.
+
+Option 1: commit and push `model/plant_disease_model.h5` and `model/class_names.json`
+- If `plant_disease_model.h5` is large, track it with Git LFS using `.gitattributes`.
+
+Option 2: use remote downloads from Streamlit secrets
+- Add `MODEL_URL` and `CLASS_NAMES_URL` to Streamlit secrets or app settings.
+- The app will download the files when it first starts.
+
+Example `.streamlit/secrets.toml`:
+
+```toml
+MODEL_URL = "https://example.com/plant_disease_model.h5"
+CLASS_NAMES_URL = "https://example.com/class_names.json"
+```
 
 ### 6. Train the model
 

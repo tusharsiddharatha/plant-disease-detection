@@ -24,6 +24,7 @@ from model import IMG_SIZE
 
 MODEL_PATH = os.path.join("model", "plant_disease_model.h5")
 CLASS_NAMES_PATH = os.path.join("model", "class_names.json")
+CLASS_NAMES_URL_ENV = "PLANT_DISEASE_CLASS_NAMES_URL"
 
 
 def resolve_model_path() -> str:
@@ -32,6 +33,17 @@ def resolve_model_path() -> str:
 
 def resolve_class_names_path() -> str:
     return os.environ.get("PLANT_DISEASE_CLASS_NAMES_PATH", CLASS_NAMES_PATH)
+
+
+def resolve_class_names_url() -> str | None:
+    return os.environ.get(CLASS_NAMES_URL_ENV)
+
+
+def _download_file(url: str, dest_path: Path) -> None:
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Downloading {dest_path.name} from {url} ...")
+    urllib.request.urlretrieve(url, dest_path)
+    print(f"Saved to {dest_path}")
 
 
 def ensure_model_file(model_path: str | None = None, model_url: str | None = None) -> str:
@@ -52,10 +64,25 @@ def ensure_model_file(model_path: str | None = None, model_url: str | None = Non
         )
 
     dest = Path(path)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    print(f"Downloading model from {url} ...")
-    urllib.request.urlretrieve(url, path)
-    print(f"Saved to {path}")
+    _download_file(url, dest)
+    return path
+
+
+def ensure_class_names_file(path: str | None = None, class_names_url: str | None = None) -> str:
+    path = path or resolve_class_names_path()
+    url = class_names_url or resolve_class_names_url()
+
+    if os.path.isfile(path):
+        return path
+
+    if not url:
+        raise FileNotFoundError(
+            f"Missing class list at '{path}'. Run train_model.py, commit model/class_names.json, "
+            "or set CLASS_NAMES_URL to a direct download link."
+        )
+
+    dest = Path(path)
+    _download_file(url, dest)
     return path
 
 
@@ -64,12 +91,8 @@ def load_trained_model(model_path: str | None = None):
     return load_model(path, compile=False)
 
 
-def load_class_names(path: str | None = None):
-    names_path = path or resolve_class_names_path()
-    if not os.path.isfile(names_path):
-        raise FileNotFoundError(
-            f"Missing class list at '{names_path}'. Run train_model.py or commit model/class_names.json."
-        )
+def load_class_names(path: str | None = None, class_names_url: str | None = None):
+    names_path = ensure_class_names_file(path, class_names_url)
     with open(names_path, "r", encoding="utf-8") as f:
         return json.load(f)
 

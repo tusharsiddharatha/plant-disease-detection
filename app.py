@@ -22,7 +22,13 @@ import streamlit as st
 from PIL import Image
 
 from disease_info import get_disease_info
-from predict import ensure_model_file, load_class_names, load_trained_model, predict_image
+from predict import (
+    ensure_model_file,
+    load_class_names,
+    load_trained_model,
+    predict_image,
+    resolve_class_names_url,
+)
 
 st.set_page_config(
     page_title="Plant Disease Detector",
@@ -40,11 +46,18 @@ def _model_url_from_secrets() -> str | None:
         return None
 
 
+def _class_names_url_from_secrets() -> str | None:
+    try:
+        return st.secrets.get("CLASS_NAMES_URL")
+    except (FileNotFoundError, AttributeError):
+        return None
+
+
 @st.cache_resource
-def get_model_and_classes(model_path: str, model_url: str | None):
+def get_model_and_classes(model_path: str, model_url: str | None, class_names_url: str | None):
     ensure_model_file(model_path, model_url)
     model = load_trained_model(model_path)
-    classes = load_class_names()
+    classes = load_class_names(class_names_url=class_names_url)
     return model, classes
 
 
@@ -116,10 +129,11 @@ def main():
         st.session_state.history = []
 
     model_url = _model_url_from_secrets()
+    class_names_url = _class_names_url_from_secrets()
 
     try:
         with st.spinner("Loading model (first run may take a minute on Streamlit Cloud)..."):
-            model, class_names = get_model_and_classes(MODEL_PATH, model_url)
+            model, class_names = get_model_and_classes(MODEL_PATH, model_url, class_names_url)
     except FileNotFoundError as e:
         st.error(str(e))
         st.info(
