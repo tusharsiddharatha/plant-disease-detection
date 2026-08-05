@@ -1,0 +1,21 @@
+# Dataset (too large / not ours to redistribute - download instructions in README)
+dataset/
+
+# Trained model artifacts (large binary files - see README for hosting options)
+model/*.h5
+model/*.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+
+# OS / editor
+.DS_Store
+.vscode/
+*.log
+
+# Streamlit
+.streamlit/secrets.toml
