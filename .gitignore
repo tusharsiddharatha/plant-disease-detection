@@ -1,9 +1,12 @@
 # Dataset (too large / not ours to redistribute - download instructions in README)
 dataset/
 
-# Trained model artifacts (large binary files - see README for hosting options)
-model/*.h5
-model/*.png
+# Training plots (regenerated locally; not needed on Streamlit Cloud)
+model/training_history.png
+model/confusion_matrix.png
+
+# Trained weights: commit via Git LFS for Streamlit Cloud (see .gitattributes)
+# Do NOT add model/plant_disease_model.h5 here if you deploy to share.streamlit.io
 
 # Python
 __pycache__/

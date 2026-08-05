@@ -1,0 +1,11 @@
+[server]
+maxUploadSize = 200
+headless = true
+enableCORS = false
+enableXsrfProtection = true
+
+[runner]
+fastReruns = true
+
+[browser]
+gatherUsageStats = false

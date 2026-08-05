@@ -8,9 +8,13 @@ be run directly from the command line for a quick sanity check:
     python predict.py --image path/to/leaf.jpg
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
+import urllib.request
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -22,17 +26,51 @@ MODEL_PATH = os.path.join("model", "plant_disease_model.h5")
 CLASS_NAMES_PATH = os.path.join("model", "class_names.json")
 
 
-def load_trained_model(model_path: str = MODEL_PATH):
-    if not os.path.exists(model_path):
+def resolve_model_path() -> str:
+    return os.environ.get("PLANT_DISEASE_MODEL_PATH", MODEL_PATH)
+
+
+def resolve_class_names_path() -> str:
+    return os.environ.get("PLANT_DISEASE_CLASS_NAMES_PATH", CLASS_NAMES_PATH)
+
+
+def ensure_model_file(model_path: str | None = None, model_url: str | None = None) -> str:
+    """
+    Returns a local path to the .h5 weights. If the file is missing and
+    model_url is set (or MODEL_URL env var), downloads it once.
+    """
+    path = model_path or resolve_model_path()
+    url = model_url or os.environ.get("MODEL_URL")
+
+    if os.path.isfile(path):
+        return path
+
+    if not url:
         raise FileNotFoundError(
-            f"No trained model found at '{model_path}'. Run train_model.py first, "
-            "or check the README for a download link to a pre-trained model."
+            f"No trained model found at '{path}'. Train locally with train_model.py, "
+            "commit model/plant_disease_model.h5 (Git LFS), or set MODEL_URL to a direct download link."
         )
-    return load_model(model_path)
+
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Downloading model from {url} ...")
+    urllib.request.urlretrieve(url, path)
+    print(f"Saved to {path}")
+    return path
 
 
-def load_class_names(path: str = CLASS_NAMES_PATH):
-    with open(path, "r") as f:
+def load_trained_model(model_path: str | None = None):
+    path = ensure_model_file(model_path)
+    return load_model(path, compile=False)
+
+
+def load_class_names(path: str | None = None):
+    names_path = path or resolve_class_names_path()
+    if not os.path.isfile(names_path):
+        raise FileNotFoundError(
+            f"Missing class list at '{names_path}'. Run train_model.py or commit model/class_names.json."
+        )
+    with open(names_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 

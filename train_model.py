@@ -36,9 +36,17 @@ from sklearn.metrics import confusion_matrix, classification_report
 from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint, ReduceLROnPlateau
 from tensorflow.keras.preprocessing.image import ImageDataGenerator
 
-from model import build_model, IMG_SIZE
+from model import build_model, build_transfer_learning_model, IMG_SIZE
 
 MODEL_DIR = "model"
+
+
+def build_model_for_training(architecture: str, num_classes: int):
+    if architecture == "mobilenet":
+        return build_transfer_learning_model(num_classes=num_classes)
+    if architecture == "cnn":
+        return build_model(num_classes=num_classes)
+    raise ValueError(f"Unknown architecture: {architecture}")
 
 
 def get_generators(data_dir: str, batch_size: int, val_split: float):
@@ -135,6 +143,18 @@ def main():
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--val_split", type=float, default=0.2)
+    parser.add_argument(
+        "--architecture",
+        choices=("cnn", "mobilenet"),
+        default="mobilenet",
+        help="mobilenet (default) trains faster on the full PlantVillage set; cnn is lighter on disk.",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="Parallel image loading workers for model.fit (0 = main process only; use 4-8 on Linux).",
+    )
     args = parser.parse_args()
 
     if not os.path.isdir(args.data_dir):
@@ -148,6 +168,10 @@ def main():
     print("Loading dataset...")
     train_gen, val_gen = get_generators(args.data_dir, args.batch_size, args.val_split)
 
+    n_train = train_gen.samples
+    n_val = val_gen.samples
+    print(f"Training samples: {n_train:,}  |  Validation samples: {n_val:,}")
+
     class_indices = train_gen.class_indices  # {"Tomato___healthy": 0, ...}
     class_names = [name for name, _ in sorted(class_indices.items(), key=lambda kv: kv[1])]
     num_classes = len(class_names)
@@ -156,8 +180,8 @@ def main():
     with open(os.path.join(MODEL_DIR, "class_names.json"), "w") as f:
         json.dump(class_names, f, indent=2)
 
-    print("Building model...")
-    model = build_model(num_classes=num_classes)
+    print(f"Building model ({args.architecture})...")
+    model = build_model_for_training(args.architecture, num_classes)
     model.summary()
 
     checkpoint_path = os.path.join(MODEL_DIR, "plant_disease_model.h5")
@@ -168,11 +192,14 @@ def main():
     ]
 
     print("Starting training...")
+    use_mp = args.workers > 0 and os.name != "nt"
     history = model.fit(
         train_gen,
         validation_data=val_gen,
         epochs=args.epochs,
         callbacks=callbacks,
+        workers=args.workers,
+        use_multiprocessing=use_mp,
     )
 
     plot_history(history, os.path.join(MODEL_DIR, "training_history.png"))

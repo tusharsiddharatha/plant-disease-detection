@@ -6,17 +6,12 @@ Streamlit dashboard for the Plant Disease Detection System.
 Run locally with:
     streamlit run app.py
 
-Deploy for free on Streamlit Community Cloud (streamlit.io) by pushing
-this repo to GitHub and pointing streamlit.io at app.py - see the
-README's "Deploying to Streamlit Cloud" section for the exact steps.
-
-Extra features beyond the base assignment brief:
-  - Confidence bar chart for the top predictions, not just the winner
-  - A small local disease knowledge base with symptoms + treatment advice
-  - Batch mode: upload several leaf photos at once
-  - Session prediction history you can download as a CSV
-  - A sidebar with model info + a "how confident should I trust this" note
+Deploy on Streamlit Community Cloud: push to GitHub with
+model/plant_disease_model.h5 (Git LFS) and model/class_names.json,
+then set main file to app.py at https://share.streamlit.io
 """
+
+from __future__ import annotations
 
 import io
 import os
@@ -27,7 +22,7 @@ import streamlit as st
 from PIL import Image
 
 from disease_info import get_disease_info
-from predict import load_class_names, load_trained_model, predict_image
+from predict import ensure_model_file, load_class_names, load_trained_model, predict_image
 
 st.set_page_config(
     page_title="Plant Disease Detector",
@@ -38,14 +33,23 @@ st.set_page_config(
 MODEL_PATH = os.path.join("model", "plant_disease_model.h5")
 
 
-# ----------------------------------------------------------------------
-# Model loading (cached so it only loads once per session, not per click)
-# ----------------------------------------------------------------------
+def _model_url_from_secrets() -> str | None:
+    try:
+        return st.secrets.get("MODEL_URL")
+    except (FileNotFoundError, AttributeError):
+        return None
+
+
 @st.cache_resource
-def get_model_and_classes():
-    model = load_trained_model()
+def get_model_and_classes(model_path: str, model_url: str | None):
+    ensure_model_file(model_path, model_url)
+    model = load_trained_model(model_path)
     classes = load_class_names()
     return model, classes
+
+
+def _record_key(filename: str, file_bytes: bytes) -> str:
+    return f"{filename}:{len(file_bytes)}:{hash(file_bytes)}"
 
 
 def render_prediction(image: Image.Image, model, class_names, filename: str = ""):
@@ -92,6 +96,15 @@ def render_prediction(image: Image.Image, model, class_names, filename: str = ""
     }
 
 
+def _append_history(record: dict, dedupe_key: str) -> None:
+    if "history_keys" not in st.session_state:
+        st.session_state.history_keys = set()
+    if dedupe_key in st.session_state.history_keys:
+        return
+    st.session_state.history.append(record)
+    st.session_state.history_keys.add(dedupe_key)
+
+
 def main():
     st.title("🌿 Plant Disease Detection System")
     st.caption(
@@ -102,13 +115,17 @@ def main():
     if "history" not in st.session_state:
         st.session_state.history = []
 
+    model_url = _model_url_from_secrets()
+
     try:
-        model, class_names = get_model_and_classes()
+        with st.spinner("Loading model (first run may take a minute on Streamlit Cloud)..."):
+            model, class_names = get_model_and_classes(MODEL_PATH, model_url)
     except FileNotFoundError as e:
         st.error(str(e))
         st.info(
-            "No trained model found yet. Train one locally with `python train_model.py`, "
-            "then re-run this app - see the README for full instructions."
+            "Train locally on the large PlantVillage dataset, then push "
+            "`model/plant_disease_model.h5` (Git LFS) and `model/class_names.json`, "
+            "or add `MODEL_URL` in Streamlit secrets with a direct .h5 download link."
         )
         st.stop()
 
@@ -119,11 +136,11 @@ def main():
             for c in class_names:
                 st.write("- " + c.replace("___", " - ").replace("_", " "))
         st.divider()
-        st.write(
-            "This is a CNN trained on the [PlantVillage dataset]"
-            "(https://github.com/spMohanty/PlantVillage-Dataset). "
-            "Accuracy depends on how it was trained - check "
-            "`model/training_history.png` for this build's curves."
+        st.markdown(
+            "Trained on the [PlantVillage dataset]"
+            "(https://github.com/spMohanty/PlantVillage-Dataset) "
+            "(~54k images). The dataset stays on your machine for training; "
+            "only the exported `.h5` weights ship with this app."
         )
         st.divider()
         if st.session_state.history:
@@ -132,6 +149,7 @@ def main():
             st.download_button("Download prediction history (CSV)", csv, "prediction_history.csv")
             if st.button("Clear history"):
                 st.session_state.history = []
+                st.session_state.history_keys = set()
                 st.rerun()
 
     tab1, tab2 = st.tabs(["Single image", "Batch upload"])
@@ -141,9 +159,10 @@ def main():
             "Upload a leaf image", type=["jpg", "jpeg", "png"], key="single"
         )
         if uploaded is not None:
-            image = Image.open(io.BytesIO(uploaded.read()))
+            raw = uploaded.getvalue()
+            image = Image.open(io.BytesIO(raw))
             record = render_prediction(image, model, class_names, uploaded.name)
-            st.session_state.history.append(record)
+            _append_history(record, _record_key(uploaded.name, raw))
 
     with tab2:
         uploaded_files = st.file_uploader(
@@ -155,9 +174,10 @@ def main():
         if uploaded_files:
             for uploaded in uploaded_files:
                 st.divider()
-                image = Image.open(io.BytesIO(uploaded.read()))
+                raw = uploaded.getvalue()
+                image = Image.open(io.BytesIO(raw))
                 record = render_prediction(image, model, class_names, uploaded.name)
-                st.session_state.history.append(record)
+                _append_history(record, _record_key(uploaded.name, raw))
 
 
 if __name__ == "__main__":
